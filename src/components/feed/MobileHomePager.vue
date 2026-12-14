@@ -26,6 +26,8 @@ import RightSidebar from '../layout/RightSidebar.vue';
 import HomeTabPanel from '../../pages/HomeTabPanel.vue';
 import { CoolapkTauriAPI } from '../../api/coolapk';
 import { useSettingsStore } from '../../stores/settings';
+import { useAuthStore } from '../../stores/auth';
+import { getHomeReadingScope, loadHomeReadingSession, saveHomeActiveTab } from '../../utils/homeReadingSession';
 import { getHomeTabKey, resolvePreferredHomeTab, type HomeSubChannelSelection } from '../../utils/homeTabs';
 import type { ConfigPageTab } from '../../types/settings';
 import { homePagerMovingKey } from '../../utils/feedPageVisibility';
@@ -39,6 +41,9 @@ const desktopCommentsOpen = inject(desktopFeedCommentsOpenKey, ref(false));
 const readingNavigation = inject(mobileReadingNavigationKey, undefined);
 const sidebarMounted = ref(!props.mobile);
 const settings = useSettingsStore();
+const auth = useAuthStore();
+const readingScope = computed(() => getHomeReadingScope(auth));
+let explicitlySelected = false;
 const serverTabs = ref<ConfigPageTab[]>([]), activeKey = ref(''), error = ref('');
 const position = ref(0), width = ref(1), viewport = ref<HTMLElement | null>(null);
 const moving = ref(false);
@@ -89,7 +94,11 @@ async function loadTabs() {
     error.value = hadTabs ? '栏目暂时无法更新，已保留当前栏目' : '栏目暂时无法加载，已启用基础栏目';
     logDiagnostic('warn', 'home', 'tab_config_fallback', summarizeDiagnosticError(err));
   }
-  activeKey.value = resolvePreferredHomeTab(tabs.value, settings.settings.defaultHomeTab);
+  const savedTab = loadHomeReadingSession(readingScope.value)?.activeTab;
+  const preferred = !explicitlySelected && savedTab ? savedTab : activeKey.value;
+  activeKey.value = tabs.value.some(tab => getHomeTabKey(tab) === preferred)
+    ? preferred
+    : resolvePreferredHomeTab(tabs.value, settings.settings.defaultHomeTab);
   position.value = activeIndex.value;
   visited.add(activeKey.value);
   await nextTick(); measure();
@@ -116,6 +125,7 @@ function settle(target: number) {
 function select(key: string) {
   const index = tabs.value.findIndex(tab => getHomeTabKey(tab) === key);
   if (index < 0) return;
+  explicitlySelected = true;
   drag = null;
   if (props.mobile) {
     for (let i = Math.min(Math.floor(position.value), index); i <= Math.max(Math.ceil(position.value), index); i++) {
@@ -172,6 +182,7 @@ function endDrag(event: PointerEvent, cancelled = false) {
   const dx = event.clientX - gesture.x;
   const velocity = performance.now() - gesture.lastTime > 100 ? 0 : gesture.velocity;
   const change = !cancelled && (Math.abs(dx) > width.value * .22 || (Math.abs(dx) > 12 && Math.abs(velocity) > .45));
+  if (change) explicitlySelected = true;
   settle(change ? activeIndex.value + (dx < 0 ? 1 : -1) : activeIndex.value);
   clickUntil = performance.now() + 400;
 }
@@ -186,7 +197,7 @@ function wheel(event: WheelEvent) {
   event.preventDefault();
   if (frame) return;
   wheelDelta += event.deltaX;
-  if (Math.abs(wheelDelta) >= 56) { settle(activeIndex.value + (wheelDelta > 0 ? 1 : -1)); wheelDelta = 0; }
+  if (Math.abs(wheelDelta) >= 56) { explicitlySelected = true; settle(activeIndex.value + (wheelDelta > 0 ? 1 : -1)); wheelDelta = 0; }
   clearTimeout(wheelTimer); wheelTimer = setTimeout(() => { wheelDelta = 0; }, 260);
 }
 function measure() { width.value = Math.max(1, viewport.value?.clientWidth || 1); }
@@ -209,6 +220,19 @@ function resetGesture() {
   drag = null; stopAnimation(); position.value = activeIndex.value; moving.value = false; clearTimeout(wheelTimer); wheelDelta = 0;
 }
 watch(tabs, () => { if (tabs.value.length && !tabs.value.some(tab => getHomeTabKey(tab) === activeKey.value)) activeKey.value = getHomeTabKey(tabs.value[0]!); if (!drag && !frame) position.value = activeIndex.value; });
+watch(activeKey, key => saveHomeActiveTab(readingScope.value, key));
+watch(readingScope, (scope, previous) => {
+  if (!tabs.value.length) return;
+  // 初始化晚到时，用户已作出的频道选择优先；切账号则切回新账号会话。
+  if (previous === null && explicitlySelected) { saveHomeActiveTab(scope, activeKey.value); return; }
+  resetGesture();
+  const saved = loadHomeReadingSession(scope)?.activeTab;
+  activeKey.value = saved && tabs.value.some(tab => getHomeTabKey(tab) === saved)
+    ? saved : resolvePreferredHomeTab(tabs.value, settings.settings.defaultHomeTab);
+  position.value = activeIndex.value;
+  visited.add(activeKey.value);
+  explicitlySelected = false;
+});
 function observeViewport() {
   stopObservingResize?.();
   stopObservingResize = viewport.value ? observeResizeOnFrame(viewport.value, measure) : undefined;

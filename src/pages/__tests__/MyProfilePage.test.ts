@@ -52,8 +52,12 @@ describe('移动端个人中心', () => {
   it('夜间模式按钮切换共享主题', async () => {
     const settings = useSettingsStore(); settings.setTheme('light');
     const wrapper = render();
-    const theme = wrapper.findAll('.profile-menu button')[3]!;
+    const theme = wrapper.get('.profile-menu button[aria-pressed]');
+    expect(theme.text()).toBe('夜间模式');
+    expect(theme.attributes('aria-pressed')).toBe('false');
     await theme.trigger('click'); expect(settings.settings.theme).toBe('dark');
+    expect(theme.text()).toBe('日间模式');
+    expect(theme.attributes('aria-pressed')).toBe('true');
     await theme.trigger('click'); expect(settings.settings.theme).toBe('light'); wrapper.unmount();
   });
 });

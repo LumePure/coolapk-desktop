@@ -13,6 +13,16 @@ vi.mock('../../../router', () => ({
 import FeedDetailSplitLayout from '../FeedDetailSplitLayout.vue';
 
 describe('分栏详情页容器', () => {
+  it('passes notification and resume targets to the comments pane and marks the body scroller', () => {
+    setActivePinia(createPinia());
+    const wrapper = mount(FeedDetailSplitLayout, {
+      props: { feed: { id: '42' }, targetReplyId: '111', resumeReplyId: '222' },
+      global: { stubs: { FeedCard: true, FeedDetailAside: true } },
+    });
+    expect(wrapper.findComponent({ name: 'FeedDetailAside' }).props()).toMatchObject({ targetReplyId: '111', resumeReplyId: '222' });
+    expect(wrapper.get('.feed-detail-split-left').attributes('data-route-scroll-key')).toBe('feed-detail-body');
+    wrapper.unmount();
+  });
   it('左栏是动态卡片，右栏是评论区', () => {
     setActivePinia(createPinia());
     const wrapper = mount(FeedDetailSplitLayout, {

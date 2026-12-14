@@ -30,6 +30,7 @@ export interface UserProfile {
 }
 
 export const useAuthStore = defineStore('auth', () => {
+  const initialized = ref(false);
   const isLoggedIn = ref(false);
   const user = ref<UserProfile | null>(null);
   const rawCookie = ref('');
@@ -216,6 +217,7 @@ export const useAuthStore = defineStore('auth', () => {
    * （凭据只允许存在于 Rust 侧，前端不持久化、不读取原文）
    */
   async function initAuth() {
+    try {
     // 加载多账户列表
     await loadAccounts();
     // 历史遗留清理：旧版本把 Cookie 明文存在 localStorage，启动时一律清除
@@ -256,6 +258,10 @@ export const useAuthStore = defineStore('auth', () => {
     if (!isLoggedIn.value) {
       clearFrontendAuthState();
     }
+    } finally {
+      initialized.value = true;
+    }
+    return user.value;
   }
 
   /**
@@ -495,6 +501,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   }
 
   return {
+    initialized,
     isLoggedIn,
     user,
     rawCookie,

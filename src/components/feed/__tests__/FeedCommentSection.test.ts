@@ -34,6 +34,21 @@ vi.mock('../../../api/coolapk', () => ({
 import FeedCommentSection from '../FeedCommentSection.vue';
 
 describe('评论完整信息展示', () => {
+  it('loads a resumed nested reply without notification highlighting or its own automatic scrolling', async () => {
+    mocks.getReplyDetail.mockImplementation(async (id: string) => ({ data: id === '222'
+      ? { id: '222', feedId: '333', rrid: '111', rid: '111', message: '上次阅读的回复' }
+      : { id: '111', feedId: '333', message: '根评论' } }));
+    const scroll = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scroll;
+    const wrapper = mountSection({}, { feedId: '333', comments: [], resumeReplyId: '222' });
+    try {
+      await flushPromises();
+      expect(wrapper.get('[data-context-comment-id="222"]').text()).toContain('上次阅读的回复');
+      expect(wrapper.find('.notification-comment-target').exists()).toBe(false);
+      expect(scroll).not.toHaveBeenCalled();
+    } finally { wrapper.unmount(); HTMLElement.prototype.scrollIntoView = original; }
+  });
   it('通知目标不在第一页时补齐根楼层和回复并高亮', async () => {
     mocks.getReplyDetail.mockImplementation(async (id: string) => ({ data: id === '222'
       ? { id: '222', feedId: '333', rrid: '111', rid: '111', message: '通知目标回复', username: '回复者' }

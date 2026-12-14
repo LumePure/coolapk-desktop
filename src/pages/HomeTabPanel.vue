@@ -37,12 +37,20 @@
       <div
         ref="feedScrollContainer"
         class="feed-scroll-container custom-scrollbar"
+        data-route-scroll
+        :data-route-scroll-key="readingScrollKey"
+        :data-reading-restoring="restoringReadingSession || undefined"
+        @reading-scroll-restored="finishReadingRestore"
         @scroll="handleScroll"
         @load.capture="scheduleFeedEndCheck"
         @wheel="handleFeedHorizontalWheel"
         @pointerdown="handleFeedPointerDown"
         @click.capture="handleFeedClickCapture"
       >
+        <div v-if="readingSessionLimited" class="reading-session-notice" role="status">
+          已恢复保存的阅读片段，刷新后可继续浏览最新内容。
+          <button type="button" @click="loadFeeds(true)">刷新</button>
+        </div>
         <!-- 1. 头条 Tab 专属：服务端要闻与动态子栏目 -->
         <div v-if="isHeadlineTab" class="headline-header-section">
           <!-- APK ConfigPage.rawEntities 动态下发的头条子栏目 -->
@@ -137,6 +145,7 @@
             v-for="item in feeds"
             :key="item.id"
             class="dyh-tab-card"
+            :data-feed-id="getFeedEntityId(item)"
             @click="openDyh(item.id)"
           >
             <AppImage v-if="item.logo" :src="item.logo" fit="cover" image-class="dyh-tab-logo" />
@@ -151,7 +160,7 @@
           <div v-if="loadingMore" class="loading-more">
             <LoadingState text="加载更多看看号..." />
           </div>
-          <div v-else-if="noMore && feeds.length > 0" class="dyh-tab-no-more">没有更多看看号了</div>
+          <div v-else-if="noMore && feeds.length > 0 && !readingSessionLimited" class="dyh-tab-no-more">没有更多看看号了</div>
         </div>
 
         <!-- 选机中心子栏目专属：直接内嵌展示选机页面 -->
@@ -175,12 +184,13 @@
             v-for="(entity, index) in pageEntities"
             :key="getEntityKey(entity, index)"
             :entity="entity"
+            :data-feed-id="getFeedEntityId(entity)"
             @open="openPageEntity"
           />
           <div v-if="loadingMore" class="loading-more">
             <LoadingState text="加载更多..." />
           </div>
-          <div v-else-if="noMore" class="page-entity-no-more">没有更多内容了</div>
+          <div v-else-if="noMore && !readingSessionLimited" class="page-entity-no-more">没有更多内容了</div>
         </div>
 
         <!-- 动态列表与 Loading/Error/Empty 状态 -->
@@ -200,6 +210,7 @@
           <article
             v-for="(item, index) in headlineUserItems"
             :key="item.uid || item.entityId || item.id || index"
+            :data-feed-id="String(item.uid || getFeedEntityId(item))"
             :class="['headline-ranking-card', { 'is-top-three': index < 3, [`rank-${index + 1}`]: index < 3 }]"
             role="button"
             tabindex="0"
@@ -237,6 +248,7 @@
             v-for="(item, index) in headlineDiscoveryItems"
             :key="item.entityId || item.id || item.url || index"
             :entity="item"
+            :data-feed-id="getFeedEntityId(item)"
           />
         </div>
 
@@ -251,6 +263,7 @@
               <QuestionAnswerCard
                 v-if="isQuestionTab && isAnswerHomeItem(entry.item)"
                 :answer="entry.item"
+                :data-feed-id="getFeedEntityId(entry.item)"
                 :style="{ order: entry.index }"
                 :class="{ 'feed-card-focused': entry.index === navIndex }"
                 :ref="(el) => setCardRef(el, entry.index)"
@@ -258,6 +271,7 @@
               <QuestionFeedCard
                 v-else-if="isQuestionTab && isQuestionHomeItem(entry.item)"
                 :question="entry.item"
+                :data-feed-id="getFeedEntityId(entry.item)"
                 :style="{ order: entry.index }"
                 :rank-index="isHotTab ? entry.index + 1 : undefined"
                 :class="{ 'feed-card-focused': entry.index === navIndex }"
@@ -266,6 +280,7 @@
               <RatingCard
                 v-else-if="isRatingHomeItem(entry.item)"
                 :feed="entry.item"
+                :data-feed-id="getFeedEntityId(entry.item)"
                 :style="{ order: entry.index }"
                 :class="{ 'feed-card-focused': entry.index === navIndex }"
                 :ref="(el) => setCardRef(el, entry.index)"
@@ -286,12 +301,14 @@
             <QuestionAnswerCard
               v-if="isQuestionTab && isAnswerHomeItem(item)"
               :answer="item"
+              :data-feed-id="getFeedEntityId(item)"
               :class="{ 'feed-card-focused': idx === navIndex }"
               :ref="(el) => setCardRef(el, idx)"
             />
             <QuestionFeedCard
               v-else-if="isQuestionTab && isQuestionHomeItem(item)"
               :question="item"
+              :data-feed-id="getFeedEntityId(item)"
               :rank-index="isHotTab ? idx + 1 : undefined"
               :class="{ 'feed-card-focused': idx === navIndex }"
               :ref="(el) => setCardRef(el, idx)"
@@ -299,6 +316,7 @@
             <RatingCard
               v-else-if="isRatingHomeItem(item)"
               :feed="item"
+              :data-feed-id="getFeedEntityId(item)"
               :class="{ 'feed-card-focused': idx === navIndex }"
               :ref="(el) => setCardRef(el, idx)"
             />
@@ -315,7 +333,7 @@
           <div v-if="loadingMore" class="loading-more">
             <LoadingState text="加载更多动态..." />
           </div>
-          <div v-else-if="noMore && feeds.length > 0" class="feed-no-more">没有更多内容了</div>
+          <div v-else-if="noMore && feeds.length > 0 && !readingSessionLimited" class="feed-no-more">没有更多内容了</div>
         </div>
       </div>
     </div>
@@ -350,6 +368,8 @@ import AppImage from '../components/common/AppImage.vue';
 import ProductSelectorPage from './ProductSelectorPage.vue';
 import { CoolapkTauriAPI } from '../api/coolapk';
 import { useSettingsStore } from '../stores/settings';
+import { useAuthStore } from '../stores/auth';
+import { clearHomePanelSession, getHomeReadingScope, loadHomeReadingSession, saveHomeActiveTab, saveHomePanelSession } from '../utils/homeReadingSession';
 import { hasFeedRenderableContent, shouldHideFeed } from '../utils/feedFilter';
 import { decodeDiscoveryRouteSegment, getEntityKey, parseDiscoveryPage, resolveDiscoveryRoute } from '../utils/discovery';
 import { normalizeCoolapkRoute } from '../utils/coolapkRoute';
@@ -369,6 +389,20 @@ provide(feedPageVisibleKey, computed(() => props.selected && !pagerMoving.value)
 provide(feedPageRenderKey, computed(() => props.selected || pagerMoving.value));
 
 const settingsStore = useSettingsStore();
+const authStore = useAuthStore();
+const readingScope = computed(() => getHomeReadingScope(authStore));
+// 数据归属独立于实时认证状态。父级同步切账号并销毁 KeepAlive 时，
+// 子级账号 watcher 可能尚未执行，卸载不能把旧列表写入新账号。
+let contentScope = readingScope.value;
+const restoringReadingSession = ref(false);
+const readingSessionLimited = ref(false);
+let awaitingReadingPosition = false;
+let readingRestoreTimer: ReturnType<typeof setTimeout> | undefined;
+let readingSaveTimer: ReturnType<typeof setTimeout> | undefined;
+let prefetchTimer: ReturnType<typeof setTimeout> | undefined;
+let requestGeneration = 0;
+let disposed = false;
+let explicitlyChangedReading = false;
 
 const feedLayout = computed<FeedLayout>({
   get: () => settingsStore.settings.feedLayout,
@@ -741,6 +775,80 @@ async function loadHotSearchKeywords() {
 
 type HotRankType = 'week' | 'month' | 'favorite' | 'index' | 'picture';
 const activeHotRank = ref<HotRankType>('week');
+const readingScrollKey = computed(() => `home:${activeTab.value}:${isFollowingTab.value ? activeFollowSubChannelKey.value : isHeadlineTab.value ? selectedHeadlineNestedSubChannelUrl.value || selectedHeadlineSubChannelUrl.value : isHotTab.value ? activeHotRank.value : ''}`);
+
+function currentReadingAnchor(): string | undefined {
+  const container = feedScrollContainer.value;
+  if (!container) return;
+  const bounds = container.getBoundingClientRect();
+  const visible = Array.from(container.querySelectorAll<HTMLElement>('[data-feed-id]')).find(item => {
+    const rect = item.getBoundingClientRect();
+    return rect.bottom > bounds.top && rect.top < bounds.bottom;
+  })?.dataset.feedId;
+  if (visible) return visible;
+  if (container.scrollTop <= 0) {
+    const first = headlineUserItems.value[0] || headlineDiscoveryItems.value[0] || pageEntities.value[0] || feeds.value[0];
+    return first ? String(first.uid && headlineUserItems.value.length ? first.uid : getFeedEntityId(first)) : undefined;
+  }
+}
+
+function persistReadingSession(scope = contentScope) {
+  if (isInitializingHome || restoringReadingSession.value || loading.value || loadingMore.value || error.value || !activeTab.value) return;
+  // 未完成刷新不回写空列表，避免失败后重新复活被用户清除的旧快照。
+  if (!feeds.value.length && !pageEntities.value.length && !headlineDiscoveryItems.value.length && !headlineUserItems.value.length && !isProductSelectorActive.value) return;
+  saveHomePanelSession(scope, {
+    tabKey: activeTab.value, page: page.value, noMore: noMore.value, feeds: feeds.value, pageEntities: pageEntities.value,
+    headlineDiscoveryItems: headlineDiscoveryItems.value, headlineUserItems: headlineUserItems.value,
+    headlineQuickLinks: headlineQuickLinks.value, headlineNestedSubChannels: headlineNestedSubChannels.value,
+    selectedFollowSubChannelKey: selectedFollowSubChannelKey.value, selectedHeadlineSubChannelUrl: selectedHeadlineSubChannelUrl.value,
+    selectedHeadlineNestedSubChannelUrl: selectedHeadlineNestedSubChannelUrl.value, headlineResolvedUrl: headlineResolvedUrl.value,
+    activeHotRank: activeHotRank.value, headlineCursor: { ...headlineCursor, pageContext: headlinePageContext.value },
+    feedCursor: { ...feedCursor }, pageEntityCursor: { ...pageEntityCursor }, limited: readingSessionLimited.value,
+  }, currentReadingAnchor());
+  if (!props.embedded) saveHomeActiveTab(scope, activeTab.value);
+}
+
+function finishReadingRestore() {
+  awaitingReadingPosition = false;
+  clearTimeout(readingRestoreTimer);
+}
+
+async function restoreReadingSession(): Promise<boolean> {
+  const snapshot = loadHomeReadingSession(contentScope)?.panels[activeTab.value];
+  if (!snapshot) return false;
+  requestGeneration++;
+  const generation = requestGeneration;
+  clearTimeout(prefetchTimer);
+  restoringReadingSession.value = true;
+  awaitingReadingPosition = true;
+  selectedFollowSubChannelKey.value = snapshot.selectedFollowSubChannelKey;
+  selectedHeadlineSubChannelUrl.value = snapshot.selectedHeadlineSubChannelUrl;
+  selectedHeadlineNestedSubChannelUrl.value = snapshot.selectedHeadlineNestedSubChannelUrl;
+  headlineResolvedUrl.value = snapshot.headlineResolvedUrl;
+  activeHotRank.value = snapshot.activeHotRank;
+  headlineQuickLinks.value = snapshot.headlineQuickLinks;
+  headlineNestedSubChannels.value = snapshot.headlineNestedSubChannels;
+  feeds.value = snapshot.feeds.filter(item => !shouldHideFeed(item, settingsStore.settings));
+  pageEntities.value = snapshot.pageEntities as DiscoveryEntity[];
+  headlineDiscoveryItems.value = snapshot.headlineDiscoveryItems;
+  headlineUserItems.value = snapshot.headlineUserItems;
+  Object.assign(headlineCursor, snapshot.headlineCursor);
+  headlinePageContext.value = snapshot.headlineCursor.pageContext;
+  Object.assign(feedCursor, snapshot.feedCursor);
+  Object.assign(pageEntityCursor, snapshot.pageEntityCursor);
+  page.value = snapshot.page; noMore.value = snapshot.noMore; readingSessionLimited.value = snapshot.limited;
+  prefetchBuffer.value = []; isPrefetching.value = false;
+  loading.value = false; loadingMore.value = false; error.value = '';
+  await nextTick();
+  if (disposed || generation !== requestGeneration) return true;
+  restoringReadingSession.value = false;
+  await nextTick();
+  if (disposed || generation !== requestGeneration) return true;
+  feedScrollContainer.value?.dispatchEvent(new CustomEvent('reading-content-ready', { bubbles: true }));
+  // 没有通用恢复器（独立组件、旧窗口）时仍可继续滚动；正常恢复由完成事件解锁。
+  readingRestoreTimer = setTimeout(finishReadingRestore, 3000);
+  return true;
+}
 const hotRanks: { key: HotRankType; label: string; icon: string; color: string }[] = [
   { key: 'week', label: '周榜', icon: 'fas fa-thumbs-up', color: 'bg-orange' },
   { key: 'month', label: '月榜', icon: 'fas fa-calendar-alt', color: 'bg-cyan' },
@@ -890,6 +998,7 @@ async function getHeadlineSubChannelData(
   title: string,
   subTitle: string,
   page: number,
+  generation = requestGeneration,
 ) {
   const targetUrl = normalizeHeadlinePageUrl(headlineResolvedUrl.value || url);
   const isProductSelector = targetUrl.includes('filter') || targetUrl.includes('product') || title.includes('选机');
@@ -906,6 +1015,7 @@ async function getHeadlineSubChannelData(
         lastItem: headlineCursor.lastItem,
         pageContext: headlinePageContext.value,
       });
+      if (generation !== requestGeneration || disposed) return null;
       if (productPageRes && productPageRes.data && Array.isArray(productPageRes.data) && productPageRes.data.length > 0) {
         if (page === 1) updateHeadlineNestedSubChannels(productPageRes.data);
         return productPageRes;
@@ -916,6 +1026,7 @@ async function getHeadlineSubChannelData(
 
     try {
       const catRes: any = await CoolapkTauriAPI.getProductCategoryList();
+      if (generation !== requestGeneration || disposed) return null;
       if (catRes && catRes.data && Array.isArray(catRes.data) && catRes.data.length > 0) {
         return catRes;
       }
@@ -935,6 +1046,7 @@ async function getHeadlineSubChannelData(
       lastItem: headlineCursor.lastItem,
       pageContext: headlinePageContext.value,
     });
+    if (generation !== requestGeneration || disposed) return null;
     if (res && res.data && Array.isArray(res.data) && res.data.length > 0) {
       const items = res.data;
       if (page === 1) updateHeadlineNestedSubChannels(items);
@@ -952,6 +1064,7 @@ async function getHeadlineSubChannelData(
             lastItem: headlineCursor.lastItem,
             pageContext: headlinePageContext.value,
           });
+          if (generation !== requestGeneration || disposed) return null;
           if (subRes && subRes.data && Array.isArray(subRes.data) && subRes.data.length > 0) {
             return subRes;
           }
@@ -1099,11 +1212,13 @@ async function fetchTabApi(tabKey: string, p: number, background = false) {
 }
 
 async function prefetchNextPage() {
-  if (isHeadlineTab.value || isPageEntityTab.value || isCursorFeedTab.value || isPrefetching.value || noMore.value) return;
+  if (disposed || restoringReadingSession.value || awaitingReadingPosition || isHeadlineTab.value || isPageEntityTab.value || isCursorFeedTab.value || isPrefetching.value || noMore.value) return;
+  const generation = requestGeneration;
   isPrefetching.value = true;
   try {
     const nextP = page.value;
     const res: any = await fetchTabApi(activeTab.value, nextP, true);
+    if (generation !== requestGeneration || disposed) return;
     if (res && res.data && Array.isArray(res.data)) {
       const validItems = res.data.filter((item: any) => hasFeedRenderableContent(item) && !shouldHideFeed(item, settingsStore.settings));
       if (validItems.length > 0) {
@@ -1114,12 +1229,23 @@ async function prefetchNextPage() {
   } catch (e) {
     console.warn('首页静默预取下一页异常:', e);
   } finally {
-    isPrefetching.value = false;
+    if (generation === requestGeneration) isPrefetching.value = false;
   }
 }
 
-async function loadFeeds(isRefresh: boolean = false) {
-  if (loading.value || (loadingMore.value && !isRefresh)) return;
+async function loadFeeds(isRefresh: boolean = false, explicit: boolean = true) {
+  if (disposed || (!isRefresh && (loading.value || loadingMore.value))) return;
+  if (isRefresh) {
+    if (explicit) explicitlyChangedReading = true;
+    requestGeneration++;
+    finishReadingRestore();
+    restoringReadingSession.value = false;
+    readingSessionLimited.value = false;
+    clearTimeout(prefetchTimer);
+    isPrefetching.value = false;
+    clearHomePanelSession(contentScope, activeTab.value);
+  }
+  const generation = requestGeneration;
 
   if (isRefresh) {
     // 清空列表前保留默认头条的刷新锚点，子栏目继续使用各自的重置逻辑。
@@ -1152,6 +1278,7 @@ async function loadFeeds(isRefresh: boolean = false) {
 
     if (isPageEntityTab.value) {
       const res: any = await fetchTabApi(activeTab.value, page.value);
+      if (generation !== requestGeneration || disposed) return;
       const parsed = parseDiscoveryPage(res, page.value);
       const incoming = parsed.items;
       if (isRefresh) {
@@ -1174,6 +1301,7 @@ async function loadFeeds(isRefresh: boolean = false) {
       page.value = prefetchPage.value;
     } else {
       const res: any = await fetchTabApi(activeTab.value, page.value);
+      if (generation !== requestGeneration || disposed) return;
       if (isCursorFeedTab.value) {
         const parsed = parseDiscoveryPage(res, page.value);
         feedCursor.firstItem = parsed.firstItem;
@@ -1246,23 +1374,27 @@ async function loadFeeds(isRefresh: boolean = false) {
     }
 
     if (!isHeadlineTab.value && !isCursorFeedTab.value) {
-      setTimeout(() => {
+      prefetchTimer = setTimeout(() => {
+        if (generation !== requestGeneration || disposed) return;
         prefetchNextPage();
       }, 200);
     }
 
   } catch (err: any) {
-    error.value = err?.message || '加载失败，请检查网络';
+    if (generation === requestGeneration && !disposed) error.value = err?.message || '加载失败，请检查网络';
   } finally {
-    loading.value = false;
-    loadingMore.value = false;
+    if (generation === requestGeneration && !disposed) {
+      loading.value = false;
+      loadingMore.value = false;
+      if (!error.value) persistReadingSession();
+    }
   }
   // 追加数据后重新检查短列，首屏不足或两列高度差较大时不必再滚动一次。
-  if (!error.value) scheduleFeedEndCheck();
+  if (generation === requestGeneration && !error.value && !disposed) scheduleFeedEndCheck();
 }
 
 function loadNearFeedEnd(el: HTMLElement) {
-  if (!props.selected || pagerMoving.value || loading.value || loadingMore.value || noMore.value) return;
+  if (restoringReadingSession.value || awaitingReadingPosition || feedScrollContainer.value?.hasAttribute('data-route-scroll-restoring') || !props.selected || pagerMoving.value || loading.value || loadingMore.value || noMore.value) return;
   let remaining = el.scrollHeight - el.scrollTop - el.clientHeight;
   let threshold = 250;
   const columns = Array.from(el.querySelectorAll<HTMLElement>('.feed-waterfall-column'));
@@ -1282,7 +1414,11 @@ function scheduleFeedEndCheck() {
   });
 }
 
-function handleScroll(e: Event) { loadNearFeedEnd(e.currentTarget as HTMLElement); }
+function handleScroll(e: Event) {
+  loadNearFeedEnd(e.currentTarget as HTMLElement);
+  clearTimeout(readingSaveTimer);
+  if (!awaitingReadingPosition) readingSaveTimer = setTimeout(() => persistReadingSession(), 250);
+}
 
 watch([() => props.selected, feedLayout], scheduleFeedEndCheck);
 
@@ -1297,6 +1433,7 @@ function quickSearch(kw: string) {
 }
 
 function selectHotRank(rankType: HotRankType) {
+  explicitlyChangedReading = true;
   if (activeHotRank.value === rankType) {
     void loadFeeds(true);
     return;
@@ -1327,6 +1464,7 @@ function isFollowSubChannelSelected(channel: HomeSubChannel): boolean {
 }
 
 function selectFollowSubChannel(channel: HomeSubChannel) {
+  explicitlyChangedReading = true;
   if (selectedFollowSubChannelKey.value === channel.key) return;
   selectedFollowSubChannelKey.value = channel.key;
   resetFeedScroll();
@@ -1334,6 +1472,7 @@ function selectFollowSubChannel(channel: HomeSubChannel) {
 }
 
 function handleHomeSubChannelSelected(selection: HomeSubChannelSelection) {
+  explicitlyChangedReading = true;
   pendingFollowSubChannelKey.value = selection.subChannel.key;
   if (activeTab.value !== selection.parentKey) {
     activeTab.value = selection.parentKey;
@@ -1364,6 +1503,7 @@ function isSubChannelSelected(channel: { url: string }): boolean {
 }
 
 function openHeadlineSubChannel(channel: { title: string; url: string; subTitle: string }) {
+  explicitlyChangedReading = true;
   let url = normalizeSubChannelUrl(channel.url);
   if (!url) return;
 
@@ -1396,6 +1536,7 @@ function openHeadlineSubChannel(channel: { title: string; url: string; subTitle:
 }
 
 function openHeadlineNestedSubChannel(channel: { title: string; url: string }) {
+  explicitlyChangedReading = true;
   const url = channel.url.trim();
   if (!url) return;
   selectedHeadlineNestedSubChannelUrl.value = url;
@@ -1426,6 +1567,7 @@ function openHeadlineUser(item: any) {
 }
 
 watch(activeTab, (nextTab, previousTab) => {
+  if (restoringReadingSession.value) return;
   if (nextTab !== previousTab) {
     // 切换主栏目后重新初始化，避免携带上一栏目留下的头条刷新锚点。
     resetHeadlineCursor();
@@ -1439,12 +1581,14 @@ watch(activeTab, (nextTab, previousTab) => {
     pendingFollowSubChannelKey.value = '';
   }
   if (isInitializingHome) return;
+  explicitlyChangedReading = true;
+  requestGeneration++; loading.value = false; loadingMore.value = false;
   resetFeedScroll();
   loadFeeds(true);
 });
 
 watch(activeHotRank, () => {
-  if (isHotTab.value) loadFeeds(true);
+  if (!restoringReadingSession.value && isHotTab.value) loadFeeds(true);
 });
 
 const navIndex = ref(-1);
@@ -1516,7 +1660,8 @@ const onNavComment = () => {
   }
 };
 const onRefreshFeeds = () => {
-  if (!loading.value && !loadingMore.value) loadFeeds(true);
+  explicitlyChangedReading = true;
+  void loadFeeds(true);
 };
 
 /** 单击「首页」：回到列表顶部。 */
@@ -1590,9 +1735,28 @@ async function initializeHome() {
     await fetchTabConfig();
     syncTabFromRoute();
   }
+  await nextTick();
+  contentScope = readingScope.value;
   isInitializingHome = false;
-  await loadFeeds(true);
+  if (!await restoreReadingSession()) await loadFeeds(true, false);
 }
+
+watch(readingScope, async (scope, previous) => {
+  if (isInitializingHome || disposed) return;
+  if (previous === null && explicitlyChangedReading) { contentScope = scope; persistReadingSession(); return; }
+  persistReadingSession();
+  requestGeneration++;
+  finishReadingRestore(); clearTimeout(prefetchTimer);
+  loading.value = false; loadingMore.value = false; isPrefetching.value = false;
+  feeds.value = []; pageEntities.value = []; headlineQuickLinks.value = [];
+  selectedHeadlineSubChannelUrl.value = ''; selectedFollowSubChannelKey.value = '';
+  resetHeadlineCursor();
+  Object.assign(feedCursor, { firstItem: '', lastItem: '', pageContext: '' });
+  Object.assign(pageEntityCursor, { firstItem: '', lastItem: '', pageContext: '' });
+  contentScope = scope;
+  if (!await restoreReadingSession()) await loadFeeds(true, false);
+  explicitlyChangedReading = false;
+});
 
 function bindGlobalListeners() {
   if (props.embedded && (!props.selected || route.path !== '/')) return;
@@ -1602,6 +1766,7 @@ function bindGlobalListeners() {
   window.addEventListener('refresh-feeds', onRefreshFeeds);
   window.addEventListener(HOME_TAB_SCROLL_TOP_EVENT, onHomeTabScrollTop);
   window.addEventListener(HOME_TAB_REFRESH_EVENT, onHomeTabRefresh);
+  window.addEventListener('reading-scroll-restored', finishReadingRestore);
   window.addEventListener('pointerup', handleFeedPointerUp);
   window.addEventListener('pointercancel', handleFeedPointerCancel);
 }
@@ -1613,6 +1778,7 @@ function unbindGlobalListeners() {
   window.removeEventListener('refresh-feeds', onRefreshFeeds);
   window.removeEventListener(HOME_TAB_SCROLL_TOP_EVENT, onHomeTabScrollTop);
   window.removeEventListener(HOME_TAB_REFRESH_EVENT, onHomeTabRefresh);
+  window.removeEventListener('reading-scroll-restored', finishReadingRestore);
   window.removeEventListener('pointerup', handleFeedPointerUp);
   window.removeEventListener('pointercancel', handleFeedPointerCancel);
   resetHomeTabSwipeState();
@@ -1628,11 +1794,17 @@ onActivated(bindGlobalListeners);
 watch(() => props.selected, (selected) => { unbindGlobalListeners(); if (selected) bindGlobalListeners(); });
 watch(() => props.tabs, (tabs) => { if (props.embedded && tabs) serverTabs.value = tabs; });
 onDeactivated(unbindGlobalListeners);
-onUnmounted(unbindGlobalListeners);
+onUnmounted(() => {
+  persistReadingSession(contentScope); disposed = true; requestGeneration++;
+  clearTimeout(readingSaveTimer); clearTimeout(readingRestoreTimer); clearTimeout(prefetchTimer);
+  unbindGlobalListeners();
+});
 defineExpose({ handleHomeSubChannelSelected, activeFollowSubChannelKey });
 </script>
 
 <style scoped>
+.reading-session-notice { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; color: var(--text-secondary); font-size: 13px; }
+.reading-session-notice button { min-height: 36px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--brand-primary); cursor: pointer; }
 .home-page-layout {
   container-type: inline-size;
   container-name: layout;

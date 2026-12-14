@@ -218,7 +218,9 @@ describe('动态卡片编辑记录', () => {
     expect(wrapper.find('.more-menu').text()).toContain('查看点赞用户');
     expect(wrapper.find('.more-menu').text()).toContain('查看转发列表');
 
-    await wrapper.find('.more-menu-item').trigger('click');
+    const shareImage = wrapper.findAll('.more-menu-item').find(item => item.text() === '生成长图');
+    expect(shareImage).toBeDefined();
+    await shareImage!.trigger('click');
     expect(wrapper.find('.more-menu').exists()).toBe(false);
     expect(wrapper.find('.stub-share-image-dialog').attributes('data-open')).toBe('true');
   });

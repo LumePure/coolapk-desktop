@@ -20,6 +20,15 @@ vi.mock('../../../router', () => ({
 import FeedDetailAside from '../FeedDetailAside.vue';
 
 describe('分栏详情页右栏', () => {
+  it('passes explicit and resume reply targets to the comment section with a stable scroller key', async () => {
+    const wrapper = mountAside();
+    await wrapper.setProps({ targetReplyId: '111', resumeReplyId: '222' });
+    const section = wrapper.findComponent({ name: 'FeedCommentSection' });
+    expect(section.attributes('target-reply-id')).toBe('111');
+    expect(section.attributes('resume-reply-id')).toBe('222');
+    expect(wrapper.attributes('data-route-scroll-key')).toBe('feed-detail-comments');
+    wrapper.unmount();
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.getFeedReplies.mockResolvedValue({ data: [] });

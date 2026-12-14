@@ -13,6 +13,7 @@ import MoreWorkspacePage from '../pages/MoreWorkspacePage.vue';
 import MoreDataPage from '../pages/MoreDataPage.vue';
 import MyAlbumsPage from '../pages/MyAlbumsPage.vue';
 import HistoryPage from '../pages/HistoryPage.vue';
+import ReadingListPage from '../pages/ReadingListPage.vue';
 import FollowingPage from '../pages/FollowingPage.vue';
 import UserPage from '../pages/UserPage.vue';
 import UserRelationsPage from '../pages/UserRelationsPage.vue';
@@ -98,6 +99,7 @@ const routes = [
   { path: '/my-albums', name: 'MyAlbums', component: MyAlbumsPage },
   { path: '/my-votes', name: 'MyVotes', component: MoreDataPage, meta: { mode: 'votes' } },
   { path: '/history', name: 'History', component: HistoryPage },
+  { path: '/reading-list', name: 'ReadingList', component: ReadingListPage },
   { path: '/following', name: 'Following', component: FollowingPage },
   { path: '/reviews', name: 'Reviews', component: ReviewPage },
   { path: '/secondhand', name: 'SecondHand', component: SecondHandPage },

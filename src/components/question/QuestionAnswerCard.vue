@@ -137,6 +137,7 @@
     <div v-if="showComments" class="answer-comments-wrapper" @click.stop="touchActiveComments(answer.id)">
       <FeedCommentSection
         :target-reply-id="targetReplyId"
+        :resume-reply-id="resumeReplyId"
         :feed-id="answer.id"
         :feed-uid="authorUid"
         :feed-username="answer.username || answer.userInfo?.username"
@@ -235,6 +236,7 @@ const props = withDefaults(defineProps<{
   detailMode?: boolean;
   autoOpenComments?: boolean;
   targetReplyId?: string;
+  resumeReplyId?: string;
   navigateToQuestion?: boolean;
   showAnswerHeading?: boolean;
   showReplySummary?: boolean;

@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { defineStore } from 'pinia';
 import type { RouteLocationNormalizedLoaded, RouteLocationNormalized } from 'vue-router';
 import { describePageTab, getPageTabId, isSettingsPagePath, type PageTabDescriptor } from '../utils/pageTabs';
@@ -20,6 +20,21 @@ export interface SavedPageTab {
 }
 
 const STORAGE_KEY = 'coolapk_page_tabs_v1';
+const SESSION_PREFIX = 'coolapk_reading_session_v1:';
+const LEGACY_OWNER_KEY = 'coolapk_reading_legacy_owner_v1';
+type TabRoute = RouteLocationNormalizedLoaded | RouteLocationNormalized;
+type RouteValidator = (route: string) => boolean;
+
+function isLocalRoute(route: unknown): route is string {
+  return typeof route === 'string' && route.length <= 4096 && route.startsWith('/') && !route.startsWith('//') && !/[\u0000-\u001f\\]/.test(route) && !/^\/auth(?:_|\/)callback/.test(route);
+}
+
+function validTab(value: unknown, validate: RouteValidator): value is PageTab {
+  if (!value || typeof value !== 'object') return false;
+  const tab = value as PageTab;
+  return typeof tab.id === 'string' && tab.id.length <= 512 && isLocalRoute(tab.route) && validate(tab.route)
+    && typeof tab.title === 'string' && tab.title.length <= 200 && typeof tab.icon === 'string' && tab.icon.length <= 100;
+}
 const homeTab: PageTab = { id: 'home', route: '/', title: '首页', icon: 'fas fa-house', closable: false, generation: 0, pinned: true, favorite: false };
 
 function loadSavedPages(): SavedPageTab[] {
@@ -53,11 +68,96 @@ export const usePageTabsStore = defineStore('pageTabs', () => {
   const activeId = ref('home');
   const generations = ref<Record<string, number>>({});
   const activationHistory = ref<string[]>(['home']);
+  const closedTabs = ref<PageTab[]>([]);
+  const sessionAccount = ref<string | null>(null);
+  let loadingSession = false;
+
+  function persistSession() {
+    if (loadingSession || sessionAccount.value === null || typeof localStorage === 'undefined') return;
+    try {
+      localStorage.setItem(`${SESSION_PREFIX}${encodeURIComponent(sessionAccount.value)}`, JSON.stringify({
+        version: 1, tabs: tabs.value.slice(0, 100), savedPages: savedPages.value.slice(0, 100),
+        activeId: activeId.value, history: activationHistory.value.slice(-100), closedTabs: closedTabs.value.slice(-20),
+      }));
+    } catch { /* Storage may be full or disabled; the running session remains usable. */ }
+  }
+
+  watch([tabs, savedPages, activeId, activationHistory, closedTabs], persistSession, { deep: true, flush: 'sync' });
+
+  function loadSession(uid: string, validate: RouteValidator = () => true) {
+    loadingSession = true;
+    try {
+      sessionAccount.value = uid || 'guest';
+      let raw: any = null;
+      try {
+        const text = localStorage.getItem(`${SESSION_PREFIX}${encodeURIComponent(sessionAccount.value)}`);
+        if (text && text.length <= 1_000_000) raw = JSON.parse(text);
+      } catch { /* Ignore damaged sessions. */ }
+      let legacy: SavedPageTab[] = [];
+      if (!raw) {
+        // The old global list belongs only to the first verified account that migrates it.
+        try {
+          const owner = localStorage.getItem(LEGACY_OWNER_KEY);
+          if (!owner || owner === sessionAccount.value) {
+            legacy = loadSavedPages().filter(page => validTab(page, validate));
+            localStorage.setItem(LEGACY_OWNER_KEY, sessionAccount.value);
+          }
+        } catch { /* No persistent storage. */ }
+      }
+      const normalize = (tab: PageTab | SavedPageTab): PageTab => ({
+        id: tab.id, route: tab.route, title: tab.title, icon: tab.icon, pinned: tab.id === 'home' || Boolean(tab.pinned),
+        favorite: Boolean(tab.favorite), closable: tab.id !== 'home' && !tab.pinned, generation: 0,
+      });
+      const restored = raw?.version === 1 && Array.isArray(raw.tabs)
+        ? raw.tabs.filter((tab: unknown) => validTab(tab, validate)).slice(0, 100).map(normalize)
+        : legacy.filter(page => page.pinned).sort((a, b) => a.order - b.order).map(normalize);
+      const seen = new Set<string>();
+      tabs.value = restored.filter((tab: PageTab) => { if (seen.has(tab.id)) return false; seen.add(tab.id); return true; });
+      if (!tabs.value.some(tab => tab.id === 'home')) tabs.value.unshift({ ...homeTab });
+      savedPages.value = raw?.version === 1 && Array.isArray(raw.savedPages)
+        ? raw.savedPages.filter((page: unknown) => validTab(page, validate)).slice(0, 100).map((page: SavedPageTab, order: number) => ({ ...page, pinned: Boolean(page.pinned), favorite: Boolean(page.favorite), order }))
+        : legacy;
+      activeId.value = tabs.value.some(tab => tab.id === raw?.activeId) ? raw.activeId : 'home';
+      activationHistory.value = Array.isArray(raw?.history) ? raw.history.filter((id: unknown) => typeof id === 'string' && tabs.value.some(tab => tab.id === id)).slice(-100) : ['home'];
+      closedTabs.value = Array.isArray(raw?.closedTabs) ? raw.closedTabs.filter((tab: unknown) => validTab(tab, validate)).slice(-20).map(normalize) : [];
+      generations.value = {};
+    } finally { loadingSession = false; }
+  }
+
+  function initializeSession(uid: string, currentRoute: TabRoute, validate?: RouteValidator): string | null {
+    loadSession(uid, validate);
+    // Non-home startup URLs (including deep links received during auth) always win.
+    if (currentRoute.fullPath !== '/') {
+      syncRoute(currentRoute);
+      return null;
+    }
+    persistSession();
+    return activeTab.value?.route !== '/' ? activeTab.value.route : null;
+  }
+
+  function switchSession(uid: string, validate?: RouteValidator): string {
+    persistSession();
+    loadSession(uid, validate);
+    persistSession();
+    return activeTab.value?.route || '/';
+  }
+
+  function rememberClosed(tab: PageTab) {
+    closedTabs.value = [...closedTabs.value.filter(item => item.id !== tab.id), { ...tab }].slice(-20);
+  }
+
+  function reopenClosed(): string | null {
+    const tab = closedTabs.value.pop();
+    if (!tab) return null;
+    if (!tabs.value.some(item => item.id === tab.id)) tabs.value.push({ ...tab, generation: generations.value[tab.id] || 0 });
+    return activate(tab.id);
+  }
 
   const activeTab = computed(() => tabs.value.find((tab) => tab.id === activeId.value) || tabs.value[0]);
   const favoritePages = computed(() => savedPages.value.filter((page) => page.favorite).sort((a, b) => a.order - b.order));
 
   function persistSavedPages() {
+    if (sessionAccount.value !== null) { persistSession(); return; }
     if (typeof localStorage === 'undefined') return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(savedPages.value));
@@ -119,6 +219,7 @@ export const usePageTabsStore = defineStore('pageTabs', () => {
   function close(id: string): string | null {
     const index = tabs.value.findIndex((tab) => tab.id === id);
     if (index < 0 || !tabs.value[index].closable) return null;
+    rememberClosed(tabs.value[index]);
     const wasActive = activeId.value === id;
     generations.value[id] = (generations.value[id] || tabs.value[index].generation) + 1;
     tabs.value.splice(index, 1);
@@ -135,7 +236,7 @@ export const usePageTabsStore = defineStore('pageTabs', () => {
   function closeOthers(id: string): string | null {
     const target = tabs.value.find((tab) => tab.id === id);
     if (!target) return null;
-    tabs.value.filter((tab) => tab.closable && tab.id !== id).forEach((tab) => { generations.value[tab.id] = (generations.value[tab.id] || tab.generation) + 1; });
+    tabs.value.filter((tab) => tab.closable && tab.id !== id).forEach((tab) => { rememberClosed(tab); generations.value[tab.id] = (generations.value[tab.id] || tab.generation) + 1; });
     tabs.value = tabs.value.filter((tab) => !tab.closable || tab.id === id);
     activationHistory.value = activationHistory.value.filter((item) => tabs.value.some((tab) => tab.id === item));
     activeId.value = id;
@@ -147,7 +248,7 @@ export const usePageTabsStore = defineStore('pageTabs', () => {
     const index = tabs.value.findIndex((tab) => tab.id === id);
     if (index < 0) return null;
     const removed = tabs.value.slice(index + 1).filter((tab) => tab.closable);
-    removed.forEach((tab) => { generations.value[tab.id] = (generations.value[tab.id] || tab.generation) + 1; });
+    removed.forEach((tab) => { rememberClosed(tab); generations.value[tab.id] = (generations.value[tab.id] || tab.generation) + 1; });
     const removedIds = new Set(removed.map((tab) => tab.id));
     tabs.value = tabs.value.filter((tab, tabIndex) => tabIndex <= index || !tab.closable);
     activationHistory.value = activationHistory.value.filter((item) => !removedIds.has(item));
@@ -227,5 +328,5 @@ export const usePageTabsStore = defineStore('pageTabs', () => {
     return tabs.value.find((tab) => tab.id === id)?.generation || generations.value[id] || 0;
   }
 
-  return { tabs, activeId, activeTab, favoritePages, syncRoute, activate, openSaved, close, closeOthers, closeRight, cycle, move, toggleFavorite, removeFavorite, togglePin, updateTitle, getGeneration };
+  return { tabs, activeId, activeTab, favoritePages, sessionAccount, initializeSession, switchSession, persistSession, reopenClosed, syncRoute, activate, openSaved, close, closeOthers, closeRight, cycle, move, toggleFavorite, removeFavorite, togglePin, updateTitle, getGeneration };
 });

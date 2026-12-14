@@ -60,6 +60,10 @@ export const useAppStore = defineStore('app', () => {
     return feedDetailContexts.value[String(feedId)] || null;
   }
 
+  function clearFeedDetailContexts() {
+    feedDetailContexts.value = {};
+  }
+
   function openImageViewer(
     urls: FeedImageInput[],
     currentIndex: number = 0,
@@ -92,6 +96,7 @@ export const useAppStore = defineStore('app', () => {
     closePublish,
     setFeedDetailContext,
     getFeedDetailContext,
+    clearFeedDetailContexts,
     openImageViewer,
     closeImageViewer
   };

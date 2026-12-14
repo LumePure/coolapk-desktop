@@ -223,6 +223,7 @@ const allSecondaryNavs = [
   { key: 'messages', path: '/messages', label: '消息', icon: 'far fa-comment-alt' },
   { key: 'history', path: '/history', label: '历史', icon: 'far fa-clock' },
   { key: 'favorites', path: '/favorites', label: '收藏', icon: 'far fa-bookmark' },
+  { key: 'readingList', path: '/reading-list', label: '稍后读', icon: 'far fa-clock' },
   { key: 'following', path: '/following', label: '关注', icon: 'fas fa-user-group' },
 ];
 

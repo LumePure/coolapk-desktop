@@ -337,6 +337,16 @@ const hubCategories: HubCategory[] = [
     icon: 'fas fa-users',
     items: [
       {
+        id: 'reading_list',
+        title: '稍后读',
+        shortDesc: '本地阅读清单',
+        desc: '保存待看的动态，用标签和备注整理阅读内容',
+        icon: 'far fa-clock',
+        colorClass: 'bg-green',
+        path: '/reading-list',
+        tags: ['稍后读', '待看', '标签', '备注', '阅读'],
+      },
+      {
         id: 'albums_cat',
         title: '我的专辑合集',
         shortDesc: '专辑收藏',

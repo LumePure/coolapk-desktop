@@ -13,6 +13,7 @@ import { usePageTabsStore } from '../stores/pageTabs';
  *  - Ctrl+1..9 快速切换常用页面
  *  - Ctrl+Shift+B 折叠或展开侧边栏
  *  - Ctrl+W 关闭当前标签页，Ctrl+Tab 切换标签页
+ *  - Ctrl+Shift+T 恢复最近关闭的标签页
  *  - Alt+Left / Alt+Right 前进后退页面
  *  - J / K 上下一条动态（派发 feed-nav-next / feed-nav-prev，由首页监听）
  *  - J / K / C 单键导航忽略修饰键，保留 Ctrl+C 等系统快捷键
@@ -40,6 +41,13 @@ export function registerGlobalHotkeys() {
     const isAltArrow = e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight');
 
     if (isAltArrow && isTypingTarget(e)) return;
+
+    if (ctrl && e.shiftKey && e.key.toLowerCase() === 't') {
+      e.preventDefault();
+      const route = usePageTabsStore().reopenClosed();
+      if (route) void router.replace(route);
+      return;
+    }
 
     if (ctrl && e.key.toLowerCase() === 'w') {
       e.preventDefault();

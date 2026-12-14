@@ -4,7 +4,7 @@
        右栏按 feed.id 加 key：FeedDetailAside 内部不监听 feed.id 变化，
        父层跨动态复用时必须重新挂载，否则评论数据会串到上一条动态。 -->
   <div ref="container" class="feed-detail-split" :class="{ 'is-resizing': dragging }">
-    <div class="feed-detail-split-left" :style="{ flexBasis: `${leftWidth}px` }">
+    <div class="feed-detail-split-left" data-route-scroll data-route-scroll-key="feed-detail-body" :style="{ flexBasis: `${leftWidth}px` }">
       <FeedCard
         :feed="feed"
         detail-mode
@@ -19,7 +19,7 @@
     <!-- 分隔条支持拖动、方向键微调和双击复位，位置在所有动态详情间共用。 -->
     <div class="feed-detail-split-handle" role="separator" tabindex="0" aria-label="调节动态与评论分栏宽度" aria-orientation="vertical" :aria-valuemin="Math.round(limits.min / availableWidth * 100)" :aria-valuemax="Math.round(limits.max / availableWidth * 100)" :aria-valuenow="Math.round(leftWidth / availableWidth * 100)" title="拖动调节宽度，双击恢复默认" @pointerdown="startResize" @keydown="resizeWithKeyboard" @dblclick="resetWidth"></div>
     <div class="feed-detail-split-right">
-      <FeedDetailAside :key="feed.id" v-model:active-tab="activeTab" :feed="feed" />
+      <FeedDetailAside :key="feed.id" v-model:active-tab="activeTab" :feed="feed" :target-reply-id="targetReplyId" :resume-reply-id="resumeReplyId" />
     </div>
   </div>
 </template>
@@ -33,6 +33,8 @@ import FeedDetailAside from './FeedDetailAside.vue';
 
 defineProps<{
   feed: any;
+  targetReplyId?: string;
+  resumeReplyId?: string;
 }>();
 
 // 右栏当前 tab：左栏卡片点评论/点赞/转发入口时切换过来，

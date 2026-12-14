@@ -1,5 +1,5 @@
 <template>
-  <div class="feed-detail-page custom-scrollbar" :class="{ 'is-official-mobile': officialMobileDetail, 'is-split': showSplit, 'no-image-detail-enabled': detailImagesEnabled, 'reading-actions-hidden': detailReading.hidden.value }" @scroll.capture="detailReading.onScroll" @wheel.capture.passive="detailReading.onWheel" @touchstart.capture.passive="detailReading.onTouchStart" @touchmove.capture.passive="detailReading.onTouchMove">
+  <div class="feed-detail-page custom-scrollbar" data-route-scroll data-route-scroll-key="feed-detail" :class="{ 'is-official-mobile': officialMobileDetail, 'is-split': showSplit, 'no-image-detail-enabled': detailImagesEnabled, 'reading-actions-hidden': detailReading.hidden.value }" @scroll.capture="detailReading.onScroll" @wheel.capture.passive="detailReading.onWheel" @touchstart.capture.passive="detailReading.onTouchStart" @touchmove.capture.passive="detailReading.onTouchMove">
     <button v-if="officialMobileDetail && (!feedDetail || isAnswerDetail)" type="button" aria-label="返回" class="detail-fallback-back" @click="navigateBack(router)"><i class="fas fa-arrow-left"></i> 返回</button>
     <div class="feed-detail-shell">
       <LoadingState v-if="loading && !feedDetail" text="正在加载原动态..." />
@@ -15,6 +15,7 @@
         detail-mode
         :auto-open-comments="!loading"
         :target-reply-id="targetReplyId"
+        :resume-reply-id="resumeReplyId"
         :question-id="answerQuestionId"
         :question-title="answerQuestionTitle"
         :show-related-content="false"
@@ -24,6 +25,8 @@
         v-else-if="showSplit"
         :key="feedId"
         :feed="feedDetail"
+        :target-reply-id="targetReplyId"
+        :resume-reply-id="resumeReplyId"
       />
       <FeedCard
         v-else-if="feedDetail"
@@ -32,6 +35,7 @@
         detail-mode
         :auto-open-comments="officialMobileDetail || !loading"
         :target-reply-id="targetReplyId"
+        :resume-reply-id="resumeReplyId"
       />
       <EmptyState v-else title="原动态不存在" description="这条动态可能已经被删除" />
     </div>
@@ -39,11 +43,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, inject, onActivated, onDeactivated, onMounted, provide, ref, watch } from 'vue';
+import { computed, inject, onActivated, onDeactivated, onMounted, onUnmounted, provide, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { navigateBack } from '../utils/navigation';
 import { CoolapkTauriAPI } from '../api/coolapk';
 import { useAppStore } from '../stores/app';
+import { useAuthStore } from '../stores/auth';
 import FeedCard from '../components/feed/FeedCard.vue';
 import FeedDetailSplitLayout from '../components/feed/FeedDetailSplitLayout.vue';
 import QuestionAnswerCard from '../components/question/QuestionAnswerCard.vue';
@@ -57,6 +62,7 @@ import { useSettingsStore } from '../stores/settings';
 import { provideDetailImageScope } from '../composables/useNoImageMode';
 import { mobileDetailActionsHiddenKey, useMobileReadingNavigation } from '../composables/useMobileReadingNavigation';
 import { feedPageVisibleKey } from '../utils/feedPageVisibility';
+import { getRouteResumeReplyId } from '../utils/routeScroll';
 
 defineOptions({ name: 'FeedDetailPage' });
 const detailImagesEnabled = provideDetailImageScope();
@@ -67,12 +73,15 @@ const props = defineProps<{
 
 const router = useRouter();
 const route = useRoute();
+// Read once per detail instance so a throttled save cannot change the target while reading.
+const resumeReplyId = getRouteResumeReplyId(route.fullPath);
 const targetReplyId = computed(() => {
   if (String(route.params.id || route.params.feedId || '') !== String(props.feedId)) return '';
   const id = String(route.query.replyId || '');
   return /^[1-9]\d*$/.test(id) ? id : '';
 });
 const appStore = useAppStore();
+const authStore = useAuthStore();
 const settingsStore = useSettingsStore();
 const officialMobileDetail = useOfficialMobileFeedDetail();
 // 详情底栏沿用阅读导航设置；缓存页面和搜索、发布、大图浮层期间恢复状态。
@@ -144,10 +153,13 @@ const answerQuestionTitle = computed(() => String(
 const loading = ref(Boolean(feedId.value));
 const error = ref('');
 let requestVersion = 0;
+let disposed = false;
+onUnmounted(() => { disposed = true; requestVersion += 1; });
 
 async function fetchDetail() {
   if (!feedId.value) return;
   const requestedFeedId = feedId.value;
+  const requestedAccount = String(authStore.user?.uid || 'guest');
   const currentRequest = ++requestVersion;
   loading.value = true;
   error.value = '';
@@ -155,7 +167,7 @@ async function fetchDetail() {
     const response: any = await CoolapkTauriAPI.getFeedDetail(requestedFeedId);
     const detail = response?.data;
     if (!detail) throw new Error('接口没有返回原动态内容');
-    if (currentRequest !== requestVersion || requestedFeedId !== feedId.value) return;
+    if (disposed || currentRequest !== requestVersion || requestedFeedId !== feedId.value || requestedAccount !== String(authStore.user?.uid || 'guest')) return;
     feedDetail.value = detail;
     appStore.setFeedDetailContext(requestedFeedId, detail);
   } catch (requestError) {

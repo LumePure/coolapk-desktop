@@ -572,6 +572,7 @@ const props = withDefaults(
   defineProps<{
     feedId?: string | number;
     targetReplyId?: string;
+    resumeReplyId?: string;
     officialDetail?: boolean;
     defaultSortMode?: CommentSortMode;
     /** 宿主保存楼主筛选，切换互动栏目后重新挂载时恢复按钮状态。 */
@@ -598,6 +599,7 @@ const props = withDefaults(
   {
     feedId: '',
     targetReplyId: '',
+    resumeReplyId: '',
     defaultAuthorOnly: false,
     preserveApiOrder: false,
     asideLayout: false,
@@ -1781,7 +1783,7 @@ const sortedComments = computed(() => {
 
 async function loadTargetReply() {
   const request = ++targetRequest;
-  const replyId = props.targetReplyId;
+  const replyId = props.targetReplyId || props.resumeReplyId;
   const feedId = String(props.feedId || '');
   targetComments.value = [];
   targetReplyError.value = '';
@@ -1811,7 +1813,7 @@ async function loadTargetReply() {
   }
 }
 
-watch([() => props.feedId, () => props.targetReplyId], () => { void loadTargetReply(); }, { immediate: true });
+watch([() => props.feedId, () => props.targetReplyId, () => props.resumeReplyId], () => { void loadTargetReply(); }, { immediate: true });
 onUnmounted(() => { targetRequest++; });
 
 async function scrollToTargetReply() {

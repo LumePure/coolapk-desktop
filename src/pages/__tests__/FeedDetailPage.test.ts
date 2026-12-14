@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, inject, ref } from 'vue';
 import { mobileDetailActionsHiddenKey } from '../../composables/useMobileReadingNavigation';
+import * as routeScroll from '../../utils/routeScroll';
 
 const mocks = vi.hoisted(() => ({ detail: vi.fn(), context: vi.fn(), save: vi.fn(), back: vi.fn(), replace: vi.fn(), history: { back: '/' as string | null }, mobile: { value: true } as { value: boolean } }));
 vi.mock('../../api/coolapk', () => ({ CoolapkTauriAPI: { getFeedDetail: mocks.detail } }));
@@ -18,6 +19,36 @@ vi.mock('../../composables/useOfficialMobileFeedDetail', async (importOriginal) 
 });
 import FeedDetailPage from '../FeedDetailPage.vue';
 import { useSettingsStore } from '../../stores/settings';
+import { useAuthStore } from '../../stores/auth';
+
+describe('详情会话生命周期', () => {
+  it('unmounted detail requests cannot repopulate the shared context cache', async () => {
+    let finish!: (value: unknown) => void;
+    mocks.context.mockReturnValue(null);
+    mocks.save.mockClear();
+    mocks.detail.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const wrapper = mount(FeedDetailPage, { props: { feedId: '42' }, global: { stubs: { FeedCard: true, QuestionAnswerCard: true, LoadingState: true } } });
+    wrapper.unmount();
+    finish({ data: { id: '42', username: '旧账号', message: '迟到的正文' } });
+    await flushPromises();
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it('rejects an old account response even before the previous page has unmounted', async () => {
+    let finish!: (value: unknown) => void;
+    mocks.context.mockReturnValue(null);
+    mocks.save.mockClear();
+    mocks.detail.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const auth = useAuthStore();
+    auth.user = { uid: 'a', username: 'A', userAvatar: '' };
+    const wrapper = mount(FeedDetailPage, { props: { feedId: '42' }, global: { stubs: { FeedCard: true, QuestionAnswerCard: true, LoadingState: true } } });
+    auth.user = { uid: 'b', username: 'B', userAvatar: '' };
+    finish({ data: { id: '42', username: '旧账号', message: '迟到的正文' } });
+    await flushPromises();
+    expect(mocks.save).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+});
 
 describe('官方详情评论加载', () => {
   it('详情向下阅读收起底栏，反向滚动恢复，关闭设置后保持显示', async () => {
@@ -140,12 +171,15 @@ describe('详情页在桌面布局下按开关切换分栏', () => {
     // 从回答卡片点进详情：渲染的是 QuestionAnswerCard，不是分栏；
     // is-split 若挂上会把页面锁死成 overflow:hidden，回答卡又没有内部滚动容器，正文会被裁掉。
     mocks.detail.mockResolvedValue({ data: { id: '42', uid: '456', username: '作者', message: '回答正文', feedType: 'answer' } });
+    const resume = vi.spyOn(routeScroll, 'getRouteResumeReplyId').mockReturnValue('222');
     const wrapper = await mountPage(true);
     await flushPromises();
     expect(wrapper.find('.split-stub').exists()).toBe(false);
     expect(wrapper.find('question-answer-card-stub').exists()).toBe(true);
+    expect(wrapper.find('question-answer-card-stub').attributes('resumereplyid')).toBe('222');
     expect(wrapper.classes()).not.toContain('is-split');
     wrapper.unmount();
+    resume.mockRestore();
   });
 
   it('触摸设备即使窗口 >= 1000px 也不进分栏（判据必须是布局，不是那个设置开关）', async () => {

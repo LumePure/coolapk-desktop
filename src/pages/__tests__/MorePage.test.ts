@@ -52,19 +52,24 @@ describe('MorePage.vue', () => {
     expect(mockPush).toHaveBeenLastCalledWith('/downloads');
     await wrapper.get('.clear-search-btn').trigger('click');
     expect(wrapper.findAll('.featured-btn-item')).toHaveLength(10);
-    expect(wrapper.findAll('.category-section .hub-card-item')).toHaveLength(8);
+    expect(wrapper.findAll('.category-section .hub-card-item')).toHaveLength(9);
     wrapper.unmount();
   });
 
-  it('分类仅展示常用网格以外的服务，所有平台共享准确的服务总数', () => {
+  it('分类仅展示常用网格以外的服务，包含稍后读且所有平台共享准确的服务总数', async () => {
     const wrapper = mount(MorePage);
-    expect(wrapper.get('.hub-count-tag').text()).toContain('18');
-    expect(wrapper.findAll('.category-section .section-count').map(count => count.text())).toEqual(['(2)', '(3)', '(1)', '(2)']);
+    expect(wrapper.get('.hub-count-tag').text()).toBe('共 19 个专区与功能');
+    expect(wrapper.findAll('.category-section .section-count').map(count => count.text())).toEqual(['(2)', '(4)', '(1)', '(2)']);
     const categories = wrapper.get('.categories-container').text();
     expect(categories).not.toContain('我的数码装备');
     expect(categories).not.toContain('二手市场');
     expect(categories).toContain('机型多维对比');
     expect(categories).not.toContain('酷安 CDN 文件上传');
+    const readingList = wrapper.findAll('.category-section .hub-card-item')
+      .find(item => item.get('.hub-card-title').text() === '稍后读');
+    expect(readingList).toBeDefined();
+    await readingList!.trigger('click');
+    expect(mockPush).toHaveBeenLastCalledWith('/reading-list');
     wrapper.unmount();
   });
 

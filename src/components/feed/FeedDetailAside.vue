@@ -1,5 +1,5 @@
 <template>
-  <aside class="feed-detail-aside">
+  <aside class="feed-detail-aside" data-route-scroll data-route-scroll-key="feed-detail-comments">
     <!-- 互动切换与刷新独立成栏，评论排序和楼主筛选复用话题评论组件。 -->
     <div class="aside-toolbar">
       <div class="aside-tabs" role="tablist" aria-label="右栏列表切换">
@@ -25,6 +25,8 @@
     <FeedCommentSection
       v-if="activeTab === 'replies'"
       :feed-id="feed.id"
+      :target-reply-id="targetReplyId"
+      :resume-reply-id="resumeReplyId"
       :feed-uid="authorUid"
       :feed-username="feed.username || feed.userInfo?.username"
       :comments="comments"
@@ -82,6 +84,8 @@ import {
 const props = withDefaults(
   defineProps<{
     feed: any;
+    targetReplyId?: string;
+    resumeReplyId?: string;
     activeTab: 'replies' | 'likes' | 'forwards';
   }>(),
   { activeTab: 'replies' },

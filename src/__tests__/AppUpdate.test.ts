@@ -30,6 +30,7 @@ vi.mock('../api/coolapk', () => ({ CoolapkTauriAPI: {
   quitApp: mocks.quitApp,
 } }));
 vi.mock('../stores/auth', () => ({ useAuthStore: () => ({ initAuth: vi.fn() }) }));
+vi.mock('../composables/useReadingSession', () => ({ useReadingSession: () => ({ epoch: 0 }) }));
 vi.mock('../stores/settings', async () => {
   const { reactive } = await import('vue');
   mocks.settings = reactive(mocks.settings);

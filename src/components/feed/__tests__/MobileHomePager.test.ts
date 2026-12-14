@@ -7,6 +7,8 @@ vi.mock('../../../api/coolapk', () => ({ CoolapkTauriAPI: { getTabConfig: api.co
 import MobileHomePager from '../MobileHomePager.vue';
 import HomePage from '../../../pages/HomePage.vue';
 import { useSettingsStore } from '../../../stores/settings';
+import { useAuthStore } from '../../../stores/auth';
+import { saveHomeActiveTab } from '../../../utils/homeReadingSession';
 import { desktopFeedCommentsOpenKey } from '../../../utils/desktopFeedComments';
 import { mobileReadingNavigationKey } from '../../../composables/useMobileReadingNavigation';
 const Panel = defineComponent({ name: 'HomeTabPanel', props: ['tabKey', 'selected'], template: '<div class="panel-stub"><div class="nested" style="overflow-x:auto">内容</div></div>' });
@@ -43,6 +45,31 @@ describe('移动首页一体滑动', () => {
     HTMLElement.prototype.releasePointerCapture = vi.fn();
   });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+  it('跨重启恢复当前频道，切换账号与退出后按各自会话选择频道', async () => {
+    const auth = useAuthStore(); (auth as any).initialized = true;
+    saveHomeActiveTab('guest', 'hot'); saveHomeActiveTab('user:123', 'follow');
+    const w = await render();
+    const tabs = w.findComponent({ name: 'FeedTabs' });
+    expect(tabs.props('activeKey')).toBe('hot');
+    auth.user = { uid: '123', username: '酷友', userAvatar: '' }; auth.isLoggedIn = true; await flushPromises();
+    expect(tabs.props('activeKey')).toBe('follow');
+    auth.isLoggedIn = false; auth.user = null; await flushPromises();
+    expect(tabs.props('activeKey')).toBe('hot');
+    tabs.vm.$emit('update:activeKey', 'digest'); finish(); await flushPromises(); w.unmount();
+    const restarted = await render();
+    expect(restarted.findComponent({ name: 'FeedTabs' }).props('activeKey')).toBe('digest'); restarted.unmount();
+  });
+  it('初始化晚到不覆盖用户刚选的频道，重试配置不重置频道', async () => {
+    const auth = useAuthStore(); (auth as any).initialized = false; saveHomeActiveTab('guest', 'follow');
+    api.config.mockResolvedValueOnce({ data: [] });
+    const w = await render(), tabs = w.findComponent({ name: 'FeedTabs' });
+    tabs.vm.$emit('update:activeKey', 'V9_HOME_TAB_RANKING'); finish(); await flushPromises();
+    (auth as any).initialized = true; await flushPromises();
+    expect(tabs.props('activeKey')).toBe('V9_HOME_TAB_RANKING');
+    api.config.mockResolvedValueOnce({ data: [{ entityId: '6390', entities: [{ title: '头条', page_name: 'V9_HOME_TAB_HEADLINE', url: '/main/headline' }, { title: '热榜', page_name: 'V9_HOME_TAB_RANKING', url: 'V9_HOME_TAB_RANKING' }] }] });
+    await w.get('.pager-warning button').trigger('click'); await flushPromises();
+    expect(tabs.props('activeKey')).toBe('V9_HOME_TAB_RANKING'); w.unmount();
+  });
   it('阅读时保留主栏目栏，切换频道会恢复外壳导航', async () => {
     const hidden = ref(false);
     const reset = vi.fn(() => { hidden.value = false; });

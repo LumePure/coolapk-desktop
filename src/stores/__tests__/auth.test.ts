@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
+import { flushPromises } from '@vue/test-utils';
 import { useAuthStore } from '../../stores/auth';
 import { CoolapkTauriAPI } from '../../api/coolapk';
 
@@ -16,6 +17,7 @@ describe('auth store', () => {
     expect(store.user).toBeNull();
     expect(store.rawCookie).toBe('');
     expect(store.isLoginModalOpen).toBe(false);
+    expect(store.initialized).toBe(false);
   });
 
   it('openLoginModal sets modal flag', () => {
@@ -117,5 +119,19 @@ describe('auth store', () => {
     expect(store.isLoggedIn).toBe(false);
     expect(store.user).toBeNull();
     expect(localStorage.getItem('coolapk_user')).toBeNull();
+    expect(store.initialized).toBe(true);
+  });
+
+  it('marks auth initialized only after validation and returns the verified account', async () => {
+    vi.spyOn(CoolapkTauriAPI, 'listAccounts').mockResolvedValue({ code: 200, data: [] } as any);
+    let resolve!: (value: any) => void;
+    vi.spyOn(CoolapkTauriAPI, 'checkLoginStatus').mockImplementation(() => new Promise(finish => { resolve = finish; }));
+    const store = useAuthStore();
+    const initialization = store.initAuth();
+    await flushPromises();
+    expect(store.initialized).toBe(false);
+    resolve({ data: { uid: '123', username: '账号 A' } });
+    await expect(initialization).resolves.toMatchObject({ uid: '123' });
+    expect(store.initialized).toBe(true);
   });
 });

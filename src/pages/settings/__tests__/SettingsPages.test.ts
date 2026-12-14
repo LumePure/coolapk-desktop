@@ -475,10 +475,14 @@ describe('设置页面交互', () => {
 
   it('快捷键页展示全部快捷键并可设置私信回车行为', async () => {
     const { wrapper, settings } = mountPage(ShortcutSettingsPage);
-    expect(wrapper.findAll('.setting-row')).toHaveLength(12);
+    expect(wrapper.findAll('.setting-row')).toHaveLength(13);
     expect(wrapper.text()).toContain('Ctrl+K');
     expect(wrapper.text()).toContain('Esc');
     expect(wrapper.text()).toContain('C');
+    const reopenTab = wrapper.findAll('.setting-row').find(row => row.find('.row-label').text() === '恢复关闭的标签');
+    expect(reopenTab).toBeDefined();
+    expect(reopenTab!.get('.shortcut-kbd').text()).toBe('Ctrl+Shift+T');
+    expect(reopenTab!.get('.row-sub').text()).toBe('重新打开最近关闭的阅读页面');
     await wrapper.get('select').setValue('newline');
     expect(settings.settings.messageEnterBehavior).toBe('newline');
   });

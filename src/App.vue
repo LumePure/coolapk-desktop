@@ -4,7 +4,7 @@
       <!-- 原生标准页面堆栈：/topics 聚合页保持单实例常驻，其他页面以 route.fullPath 独立入栈 -->
       <div class="route-transition-stage" :style="{ '--feed-detail-native-easing': feedDetailEasing }">
       <Transition :name="feedDetailTransition">
-      <keep-alive :max="15">
+      <keep-alive :key="readingSessionEpoch" :max="15">
         <component
           :is="Component"
           :key="getRouteKey(route)"
@@ -206,6 +206,7 @@ import { getPlatformInfo } from './utils/platform';
 import { usePageTabsStore } from './stores/pageTabs';
 import { logDiagnostic } from './utils/diagnosticLogger';
 import { setupKeyboardScrollAssist, setupViewportHeight } from './utils/viewport';
+import { useReadingSession } from './composables/useReadingSession';
 
 const { isSidebarTransitionActive, resetSidebarTransition } = useSidebarTransition();
 
@@ -247,6 +248,7 @@ watch(() => route.fullPath, (_next, _previous) => {
   routeHistoryPosition = nextPosition;
 }, { flush: 'sync' });
 const pageTabsStore = usePageTabsStore();
+const { epoch: readingSessionEpoch } = useReadingSession();
 const updateInfo = ref<UpdateInfo | null>(null);
 const downloadNotice = ref<DownloadNotice | null>(null);
 const readyInfo = ref<ReadyInfo | null>(null);
@@ -280,9 +282,6 @@ watch(() => settingsStore.settings.updateChannel, () => {
   }
   void checkForUpdate();
 });
-
-// 所有路由入口（侧边栏、内容卡片、深链和快捷键）统一在这里登记为可见标签页。
-watch(() => route.fullPath, () => pageTabsStore.syncRoute(route), { immediate: true });
 
 function formatBytes(bytes: number) {
   if (!bytes) return '0 MB';

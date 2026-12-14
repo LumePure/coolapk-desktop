@@ -101,6 +101,7 @@ interface MenuItem { label: string; color: string; asset?: string; icon?: string
 const menu = computed<MenuItem[]>(() => [
   { label: '我的关注', asset: followIcon, color: '#00b8cf', path: '/following' },
   { label: '我的收藏', asset: starIcon, color: '#2196f3', path: '/favorites' },
+  { label: '稍后读', icon: 'far fa-clock', color: '#00a86b', path: '/reading-list', public: true },
   { label: '我的点评', asset: ratingIcon, color: '#ee61d6', path: `/user/${uid.value}?tab=rating` },
   { label: '夜间模式', asset: nightIcon, color: '#a56bff', action: 'theme', public: true },
   { label: '我的图文', asset: textIcon, color: '#ff4039', path: '/my?section=my_feeds' },

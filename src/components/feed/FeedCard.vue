@@ -53,6 +53,17 @@
       @more="toggleMoreMenu"
       @edit-history="openHistoryDialog"
     >
+      <template v-if="!officialMobileDetail" #quick-actions>
+        <button
+          type="button"
+          class="reading-list-shortcut"
+          :class="{ 'is-saved': inReadingList }"
+          :title="inReadingList ? '查看稍后读' : '加入稍后读'"
+          :aria-label="inReadingList ? '查看稍后读' : '加入稍后读'"
+          :disabled="readingListSaving"
+          @click.stop="saveForLater"
+        ><i :class="inReadingList ? 'fas fa-clock' : 'far fa-clock'" aria-hidden="true"></i></button>
+      </template>
       <template v-if="officialMobileDetail" #actions><button class="official-follow-author" :disabled="authorFollowPending" @click.stop="toggleAuthorFollow">{{ authorFollowing ? '已关注' : '关注' }}</button><button class="official-more" aria-label="更多选项" @click.stop="toggleMoreMenu"><i class="fas fa-ellipsis-vertical"></i></button></template>
     </FeedHeader>
     </div>
@@ -84,6 +95,9 @@
         <button @click="openShareDyh"><i class="fas fa-circle-dot"></i>看看号</button>
         <button @click="copyFeed(true)"><i class="fas fa-link"></i>复制链接</button>
       </div>
+      <button type="button" class="more-menu-item reading-list-action" :disabled="readingListSaving" @click="saveForLater">
+        <i :class="inReadingList ? 'fas fa-clock' : 'far fa-clock'" aria-hidden="true"></i> {{ inReadingList ? '已加入稍后读' : '加入稍后读' }}
+      </button>
       <button v-if="!officialMobileDetail" class="more-menu-item" @click="handleShareImage">
         <i class="fas fa-image"></i> 生成长图
       </button>
@@ -225,6 +239,7 @@
       <FeedCommentSection
         ref="commentSectionRef"
         :target-reply-id="targetReplyId"
+        :resume-reply-id="resumeReplyId"
         :official-detail="officialMobileDetail"        :feed-id="feed.id"
         :feed-uid="authorUid"
         :feed-username="feed.username"
@@ -379,6 +394,7 @@ import {
 } from '../../utils/commentList';
 import { useAppStore } from '../../stores/app';
 import { useAuthStore } from '../../stores/auth';
+import { useReadingListStore } from '../../stores/readingList';
 import { useSettingsStore } from '../../stores/settings';
 import { registerOpenComments, touchActiveComments, isCommentHostVisible } from '../../utils/activeCommentTracker';
 import { showToast } from '../../utils/toast';
@@ -431,6 +447,7 @@ const props = defineProps<{
   officialMobileDetail?: boolean;
   autoOpenComments?: boolean;
   targetReplyId?: string;
+  resumeReplyId?: string;
   cloudFavorite?: boolean;
   favoritePickerOnRemove?: boolean;
   maxLines?: number;
@@ -565,6 +582,29 @@ const emit = defineEmits<{
 }>();
 
 const authStore = useAuthStore();
+const readingListStore = useReadingListStore();
+const readingListSaving = ref(false);
+const inReadingList = computed(() => readingListStore.hasFeed(props.feed.id));
+
+async function saveForLater() {
+  if (readingListSaving.value) return;
+  readingListSaving.value = true;
+  try {
+    await readingListStore.initialize();
+    if (readingListStore.hasFeed(props.feed.id)) {
+      moreMenuOpen.value = false;
+      await router.push('/reading-list');
+      return;
+    }
+    await readingListStore.addFeed(props.feed);
+    moreMenuOpen.value = false;
+    showToast('已加入稍后读', 'success');
+  } catch (error) {
+    showToast(getErrorMessage(error, '保存稍后读失败，请重试'), 'error');
+  } finally {
+    readingListSaving.value = false;
+  }
+}
 const feedPluginUrl = computed(() => {
   if (!settingsStore.settings.showFeedBackground) return '';
   if (String(authStore.user?.uid) === authorUid.value && authStore.user?.feedPluginUrl !== undefined) return authStore.user.feedPluginUrl;
@@ -831,6 +871,9 @@ function closeInteractionDialog(show: boolean) {
 
 function toggleMoreMenu() {
   moreMenuOpen.value = !moreMenuOpen.value;
+  if (moreMenuOpen.value) void readingListStore.initialize().catch(error => {
+    showToast(getErrorMessage(error, '加载稍后读失败，请重试'), 'error');
+  });
 }
 
 function openInteractionListFromMoreMenu(mode: 'likes' | 'forwards') {
@@ -1579,6 +1622,25 @@ defineExpose({
 </script>
 
 <style scoped>
+.reading-list-shortcut {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: var(--radius-sm, 8px);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+.reading-list-shortcut:hover { background: var(--surface-hover); color: var(--brand-primary); }
+.reading-list-shortcut.is-saved { color: var(--brand-primary); }
+.reading-list-shortcut:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: 2px; }
+.reading-list-shortcut:disabled { opacity: .55; cursor: wait; }
+@media (max-width: 720px) { .reading-list-shortcut { width: 44px; height: 44px; } }
 .feed-target-chip.rating-detail-target { display: flex; width: 100%; max-width: 680px; height: auto; min-height: 80px; border-radius: 10px; padding: 14px; gap: 12px; background: var(--background-secondary); align-items: center; }
 .rating-detail-target .target-chip-media { width: 46px; height: 46px; min-width: 46px; max-width: 46px; min-height: 46px; max-height: 46px; }
 .rating-detail-target :deep(.target-chip-logo) { width: 46px !important; height: 46px !important; }
